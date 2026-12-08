@@ -1,0 +1,2290 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Control de Turnos y Asistencias</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       VARIABLES DE DISEÑO & RESET
+       ========================================================================== */
+    :root {
+      --bg-base: #233367;
+      --bg-surface: rgba(15, 22, 38, 0.62);
+      --bg-surface-hover: rgba(24, 34, 58, 0.78);
+      --bg-cell-empty: rgba(10, 15, 28, 0.35);
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --border-hover: rgba(148, 163, 184, 0.34);
+      --border-gold: rgba(245, 197, 66, 0.58);
+      --gold-glow: rgba(245, 197, 66, 0.16);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      /* Colores semánticos de turnos */
+      --c-regular-bg: rgba(16, 185, 129, 0.14);
+      --c-regular-bd: rgba(16, 185, 129, 0.36);
+      --c-regular-tx: #6ee7b7;
+
+      --c-extra-bg: rgba(245, 158, 11, 0.15);
+      --c-extra-bd: rgba(245, 158, 11, 0.42);
+      --c-extra-tx: #fcd34d;
+
+      --c-acuerdo-bg: rgba(139, 92, 246, 0.16);
+      --c-acuerdo-bd: rgba(139, 92, 246, 0.42);
+      --c-acuerdo-tx: #c4b5fd;
+
+      --c-cubre-bg: rgba(6, 182, 212, 0.15);
+      --c-cubre-bd: rgba(6, 182, 212, 0.4);
+      --c-cubre-tx: #67e8f9;
+
+      --c-vacante-bg: rgba(244, 63, 94, 0.15);
+      --c-vacante-bd: rgba(244, 63, 94, 0.42);
+      --c-vacante-tx: #fda4af;
+
+      --c-descanso-bg: rgba(100, 116, 139, 0.14);
+      --c-descanso-bd: rgba(100, 116, 139, 0.32);
+      --c-descanso-tx: #cbd5e1;
+
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+      --font-body: 'Inter', system-ui, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      min-height: 100%;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* ==========================================================================
+       FONDO AMBIENTAL EN CANVAS
+       ========================================================================== */
+    #ambientCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* ==========================================================================
+       LAYOUT PRINCIPAL (ULTRA LIMPIO)
+       ========================================================================== */
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 28px 24px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Barra superior: Título sobrio + Dropdown */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: clamp(1.25rem, 2.2vw, 1.65rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.75);
+      flex-shrink: 0;
+    }
+
+    /* ==========================================================================
+       MENÚ DESPLEGABLE CUSTOM MODERNO
+       ========================================================================== */
+    .dropdown-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 310px;
+      z-index: 30;
+    }
+
+    .dropdown-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+      text-align: left;
+    }
+
+    .dropdown-trigger:hover,
+    .dropdown-wrapper.open .dropdown-trigger {
+      border-color: rgba(129, 140, 248, 0.55);
+      background: rgba(20, 30, 54, 0.9);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(129, 140, 248, 0.2);
+    }
+
+    .dropdown-trigger-text.placeholder {
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .dropdown-chevron {
+      width: 18px;
+      height: 18px;
+      color: var(--text-secondary);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      flex-shrink: 0;
+    }
+
+    .dropdown-wrapper.open .dropdown-chevron {
+      transform: rotate(180deg);
+      color: #93c5fd;
+    }
+
+    .dropdown-menu {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      right: 0;
+      padding: 6px;
+      border-radius: var(--radius-md);
+      background: rgba(12, 18, 34, 0.95);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      list-style: none;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(-8px) scale(0.98);
+      transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s;
+    }
+
+    .dropdown-wrapper.open .dropdown-menu {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0) scale(1);
+    }
+
+    .dropdown-item {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-display);
+      font-size: 0.88rem;
+      font-weight: 500;
+      color: #cbd5e1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+    }
+
+    .dropdown-item:hover {
+      background: rgba(99, 102, 241, 0.16);
+      color: #ffffff;
+      transform: translateX(3px);
+    }
+
+    .dropdown-item.active {
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(129, 140, 248, 0.18));
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .dropdown-item-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: transparent;
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .dropdown-item.active .dropdown-item-dot {
+      background: #38bdf8;
+      box-shadow: 0 0 8px #38bdf8;
+    }
+
+    /* ==========================================================================
+       NAVEGACIÓN DE MES MINIMALISTA (ARRIBA DEL CALENDARIO)
+       ========================================================================== */
+    .month-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      padding: 4px 0 2px;
+    }
+
+    .month-arrow {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 1.55rem;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+      user-select: none;
+    }
+
+    .month-arrow:hover:not(:disabled) {
+      background: rgba(148, 163, 184, 0.12);
+      border-color: rgba(148, 163, 184, 0.25);
+      transform: scale(1.08);
+    }
+
+    .month-arrow:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .month-arrow:disabled {
+      opacity: 0.22;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
+    .month-label {
+      font-family: var(--font-display);
+      font-size: clamp(1.1rem, 2vw, 1.38rem);
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      min-width: 190px;
+      text-align: center;
+      color: var(--text-primary);
+    }
+
+    /* ==========================================================================
+       CALENDARIO PRINCIPAL
+       ========================================================================== */
+    .calendar-container {
+      background: rgba(10, 15, 29, 0.56);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+    }
+
+    .weekdays-row {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 0 2px;
+    }
+
+    .weekday-label {
+      text-align: center;
+      font-family: var(--font-display);
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      padding: 6px 0;
+    }
+
+    .calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    /* Celdas del calendario */
+    .day-cell {
+      position: relative;
+      min-height: 124px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow: hidden;
+      will-change: transform, box-shadow;
+      transition: border-color 0.22s ease, background-color 0.22s ease;
+    }
+
+    .day-cell.empty {
+      background: var(--bg-cell-empty);
+      border-color: rgba(148, 163, 184, 0.06);
+      pointer-events: none;
+    }
+
+    .day-cell.interactive {
+      cursor: pointer;
+    }
+
+    .day-cell.is-hovered {
+      border-color: var(--border-hover);
+      background: var(--bg-surface-hover);
+      z-index: 5;
+    }
+
+    /* Días clave / festivos (24, 25, 31 Dic; 1, 2 Ene) */
+    .day-cell.key-day {
+      border-color: var(--border-gold);
+      background: linear-gradient(160deg, rgba(245, 197, 66, 0.09) 0%, rgba(15, 22, 38, 0.74) 55%);
+      box-shadow: inset 0 0 22px rgba(245, 197, 66, 0.05);
+    }
+
+    .day-cell.key-day.is-hovered {
+      border-color: rgba(251, 211, 90, 0.88);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45), 0 0 20px var(--gold-glow);
+    }
+
+    /* Spotlight radial dinámico controlado por JS */
+    .cell-spotlight {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      z-index: 0;
+    }
+
+    .day-cell.is-hovered .cell-spotlight {
+      opacity: 1;
+    }
+
+    .cell-header {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .day-number {
+      font-family: var(--font-display);
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1;
+    }
+
+    .day-cell.key-day .day-number {
+      color: #fde68a;
+    }
+
+    .key-tag {
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(245, 197, 66, 0.16);
+      border: 1px solid rgba(245, 197, 66, 0.45);
+      color: #fde68a;
+      white-space: nowrap;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cell-shifts {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 2px;
+    }
+
+    /* Badges de turnos dentro de la celda */
+    .shift-badge {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 4px 7px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      font-size: 0.72rem;
+      line-height: 1.22;
+      overflow: hidden;
+    }
+
+    .shift-badge-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-weight: 600;
+    }
+
+    .shift-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .shift-meta {
+      font-size: 0.63rem;
+      opacity: 0.86;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .badge-regular {
+      background: var(--c-regular-bg);
+      border-color: var(--c-regular-bd);
+      color: var(--c-regular-tx);
+    }
+
+    .badge-extra {
+      background: var(--c-extra-bg);
+      border-color: var(--c-extra-bd);
+      color: var(--c-extra-tx);
+    }
+
+    .badge-acuerdo {
+      background: var(--c-acuerdo-bg);
+      border-color: var(--c-acuerdo-bd);
+      color: var(--c-acuerdo-tx);
+    }
+
+    .badge-cubre {
+      background: var(--c-cubre-bg);
+      border-color: var(--c-cubre-bd);
+      color: var(--c-cubre-tx);
+    }
+
+    .badge-vacante {
+      background: var(--c-vacante-bg);
+      border-color: var(--c-vacante-bd);
+      color: var(--c-vacante-tx);
+    }
+
+    .badge-descanso {
+      background: var(--c-descanso-bg);
+      border-color: var(--c-descanso-bd);
+      color: var(--c-descanso-tx);
+    }
+
+    /* ==========================================================================
+       MODAL DE DETALLE DEL DÍA (GLASSMORPHISM + SPRING)
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(3, 6, 15, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 580px;
+      max-height: 88vh;
+      overflow-y: auto;
+      border-radius: 20px;
+      background: linear-gradient(165deg, rgba(18, 27, 48, 0.95), rgba(10, 15, 29, 0.97));
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .modal-card.key-modal {
+      border-color: rgba(245, 197, 66, 0.55);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.72), 0 0 36px rgba(245, 197, 66, 0.12);
+    }
+
+    .modal-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      padding-bottom: 14px;
+    }
+
+    .modal-service {
+      font-size: 0.74rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #93c5fd;
+      margin-bottom: 4px;
+    }
+
+    .modal-date {
+      font-family: var(--font-display);
+      font-size: 1.32rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .modal-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .modal-icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(15, 23, 42, 0.6);
+      color: var(--text-secondary);
+      font-size: 1.05rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .modal-icon-btn:hover:not(:disabled) {
+      background: rgba(148, 163, 184, 0.16);
+      color: #ffffff;
+      border-color: rgba(148, 163, 184, 0.36);
+    }
+
+    .modal-icon-btn:disabled {
+      opacity: 0.25;
+      cursor: not-allowed;
+    }
+
+    .modal-body {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .detail-item {
+      padding: 13px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(15, 23, 42, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .detail-item-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .detail-person {
+      font-family: var(--font-display);
+      font-size: 0.96rem;
+      font-weight: 600;
+      color: #f8fafc;
+    }
+
+    .detail-pill {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      letter-spacing: 0.02em;
+    }
+
+    .detail-schedule {
+      font-size: 0.82rem;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .detail-note {
+      font-size: 0.8rem;
+      line-height: 1.48;
+      color: var(--text-secondary);
+    }
+
+    .modal-observations {
+      padding: 13px 14px;
+      border-radius: 12px;
+      background: rgba(56, 189, 248, 0.07);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      font-size: 0.82rem;
+      line-height: 1.52;
+      color: #cbd5e1;
+    }
+
+    .modal-observations.gold-obs {
+      background: rgba(245, 197, 66, 0.08);
+      border-color: rgba(245, 197, 66, 0.3);
+      color: #fef3c7;
+    }
+
+    .modal-observations strong {
+      display: block;
+      margin-bottom: 4px;
+      font-family: var(--font-display);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    /* Scrollbar sutil */
+    .modal-card::-webkit-scrollbar {
+      width: 6px;
+    }
+    .modal-card::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.28);
+      border-radius: 999px;
+    }
+
+    /* ==========================================================================
+       RESPONSIVIDAD (TABLET Y MÓVIL)
+       ========================================================================== */
+    @media (max-width: 1024px) {
+      .app-shell {
+        padding: 20px 14px 32px;
+      }
+      .calendar-container {
+        padding: 12px;
+      }
+      .calendar-grid, .weekdays-row {
+        gap: 7px;
+      }
+      .day-cell {
+        min-height: 106px;
+        padding: 8px;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .top-bar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .dropdown-wrapper {
+        max-width: 100%;
+      }
+      .weekdays-row {
+        display: none;
+      }
+      .calendar-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .day-cell.empty {
+        display: none;
+      }
+      .day-cell {
+        min-height: 98px;
+      }
+      .day-number::after {
+        content: attr(data-weekday);
+        font-size: 0.72rem;
+        font-weight: 500;
+        color: var(--text-muted);
+        margin-left: 6px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Fondo ambiental animado con JS -->
+  <canvas id="ambientCanvas" aria-hidden="true"></canvas>
+
+  <main class="app-shell">
+    <!-- Cabecera minimalista: Título + Menú desplegable de servicios -->
+    <header class="top-bar">
+      <h1 class="brand-title">
+        <span class="brand-dot" aria-hidden="true"></span>
+        Calendario de Turnos
+      </h1>
+
+      <div class="dropdown-wrapper" id="serviceDropdown">
+        <button type="button" class="dropdown-trigger" id="dropdownTrigger" aria-haspopup="listbox" aria-expanded="false">
+          <span class="dropdown-trigger-text placeholder" id="dropdownSelectedText">Seleccionar servicio...</span>
+          <svg class="dropdown-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
+        <ul class="dropdown-menu" id="dropdownMenu" role="listbox"></ul>
+      </div>
+    </header>
+
+    <!-- Flechas minimalistas arriba del calendario para cambiar de mes -->
+    <nav class="month-nav" aria-label="Navegación de mes">
+      <button type="button" class="month-arrow" id="prevMonthBtn" aria-label="Mes anterior">&#8249;</button>
+      <div class="month-label" id="monthLabel">Diciembre 2026</div>
+      <button type="button" class="month-arrow" id="nextMonthBtn" aria-label="Mes siguiente">&#8250;</button>
+    </nav>
+
+    <!-- Cuadrícula del calendario (único contenedor de información) -->
+    <section class="calendar-container" aria-label="Calendario mensual de turnos">
+      <div class="weekdays-row" aria-hidden="true">
+        <div class="weekday-label">Lun</div>
+        <div class="weekday-label">Mar</div>
+        <div class="weekday-label">Mié</div>
+        <div class="weekday-label">Jue</div>
+        <div class="weekday-label">Vie</div>
+        <div class="weekday-label">Sáb</div>
+        <div class="weekday-label">Dom</div>
+      </div>
+      <div class="calendar-grid" id="calendarGrid"></div>
+    </section>
+  </main>
+
+  <!-- Modal de detalle del día -->
+  <div class="modal-backdrop" id="dayModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalDateTitle">
+    <div class="modal-card" id="dayModalCard">
+      <div class="modal-top">
+        <div>
+          <div class="modal-service" id="modalServiceName"></div>
+          <h2 class="modal-date" id="modalDateTitle"></h2>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="modal-icon-btn" id="modalPrevDay" title="Día anterior" aria-label="Día anterior">&#8249;</button>
+          <button type="button" class="modal-icon-btn" id="modalNextDay" title="Día siguiente" aria-label="Día siguiente">&#8250;</button>
+          <button type="button" class="modal-icon-btn" id="modalCloseBtn" title="Cerrar (Esc)" aria-label="Cerrar">&times;</button>
+        </div>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    /* ==========================================================================
+       1. MOTOR DE FONDO AMBIENTAL (CANVAS + REQUESTANIMATIONFRAME)
+       ========================================================================== */
+    (function initAmbientBackground() {
+      const canvas = document.getElementById('ambientCanvas');
+      const ctx = canvas.getContext('2d');
+      let width = 0;
+      let height = 0;
+      let orbs = [];
+      let particles = [];
+
+      function resize() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+      }
+
+      function setupScene() {
+        orbs = [
+          { x: width * 0.18, y: height * 0.22, r: Math.max(width, height) * 0.34, vx: 0.12, vy: 0.08, color: 'rgba(56, 189, 248, 0.075)' },
+          { x: width * 0.82, y: height * 0.72, r: Math.max(width, height) * 0.38, vx: -0.1, vy: -0.07, color: 'rgba(99, 102, 241, 0.08)' },
+          { x: width * 0.52, y: height * 0.45, r: Math.max(width, height) * 0.26, vx: 0.06, vy: -0.09, color: 'rgba(16, 185, 129, 0.045)' }
+        ];
+        const count = Math.min(36, Math.floor((width * height) / 38000));
+        particles = Array.from({ length: count }, () => ({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: Math.random() * 1.5 + 0.5,
+          vx: (Math.random() - 0.5) * 0.18,
+          vy: (Math.random() - 0.5) * 0.18,
+          alpha: Math.random() * 0.35 + 0.1
+        }));
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, width, height);
+
+        // Orbes luminosos suaves
+        for (const orb of orbs) {
+          orb.x += orb.vx;
+          orb.y += orb.vy;
+          if (orb.x < -orb.r * 0.3 || orb.x > width + orb.r * 0.3) orb.vx *= -1;
+          if (orb.y < -orb.r * 0.3 || orb.y > height + orb.r * 0.3) orb.vy *= -1;
+
+          const grad = ctx.createRadialGradient(orb.x, orb.y, 0, orb.x, orb.y, orb.r);
+          grad.addColorStop(0, orb.color);
+          grad.addColorStop(1, 'rgba(6, 9, 19, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Partículas sutiles
+        for (const p of particles) {
+          p.x += p.vx;
+          p.y += p.vy;
+          if (p.x < 0) p.x = width;
+          if (p.x > width) p.x = 0;
+          if (p.y < 0) p.y = height;
+          if (p.y > height) p.y = 0;
+
+          ctx.fillStyle = `rgba(203, 213, 225, ${p.alpha})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      resize();
+      setupScene();
+      window.addEventListener('resize', () => {
+        resize();
+        setupScene();
+      });
+      requestAnimationFrame(render);
+    })();
+
+    /* ==========================================================================
+       2. CONSTANTES DE CALENDARIO Y CATÁLOGO DE SERVICIOS
+       ========================================================================== */
+    const SERVICES = [
+      { id: 'abies', name: 'OFICINAS ABIES' },
+      { id: 'chihuahua', name: 'CLÍNICA CHIHUAHUA' },
+      { id: 'rosarito', name: 'CLÍNICA ROSARITO' },
+      { id: 'elnino', name: 'CLÍNICA EL NIÑO' },
+      { id: 'elranchito', name: 'CLÍNICA EL RANCHITO' },
+      { id: 'maneadero', name: 'CLÍNICA MANEADERO' },
+      { id: 'sanquintin', name: 'CLÍNICA SAN QUINTÍN' }
+    ];
+
+    const MONTHS = [
+      { key: '2026-12', year: 2026, month: 11, label: 'Diciembre 2026', days: 31, startDayOffset: 0 },
+      { key: '2027-01', year: 2027, month: 0, label: 'Enero 2027', days: 31, startDayOffset: 31 }
+    ];
+
+    const WEEKDAY_NAMES_FULL = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    const WEEKDAY_NAMES_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+    const KEY_DATES = {
+      '2026-12-24': 'Nochebuena',
+      '2026-12-25': 'Navidad',
+      '2026-12-31': 'Fin de Año',
+      '2027-01-01': 'Año Nuevo',
+      '2027-01-02': 'Cierre Festivo'
+    };
+
+    const BADGE_CLASSES = {
+      regular: 'badge-regular',
+      extra: 'badge-extra',
+      acuerdo: 'badge-acuerdo',
+      cubre: 'badge-cubre',
+      vacante: 'badge-vacante',
+      descanso: 'badge-descanso'
+    };
+
+    function formatIso(year, month, day) {
+      const mm = String(month + 1).padStart(2, '0');
+      const dd = String(day).padStart(2, '0');
+      return `${year}-${mm}-${dd}`;
+    }
+
+    function createShift({ shortName, fullName, type, tag, schedule, note, showInCell = true }) {
+      return { shortName, fullName, type, tag, schedule, note, showInCell };
+    }
+
+    /* ==========================================================================
+       3. MOTOR DE REGLAS EXACTAS POR SERVICIO (DIC 2026 - ENE 2027)
+       dayIndex: 0 = 1 Dic 2026 ... 30 = 31 Dic 2026, 31 = 1 Ene 2027 ... 61 = 31 Ene 2027
+       Paridad 24x24:
+         dayIndex % 2 === 0 -> Días impares de Dic (1,3,5...31) y pares de Ene (2,4,6...)
+         dayIndex % 2 === 1 -> Días pares de Dic (2,4,6...30) y impares de Ene (1,3,5...)
+       ========================================================================== */
+    function getDayData(serviceId, year, month, day, dayIndex) {
+      const dateObj = new Date(year, month, day);
+      const dow = dateObj.getDay(); // 0=Dom, 1=Lun, 2=Mar, 3=Mié, 4=Jue, 5=Vie, 6=Sáb
+      const iso = formatIso(year, month, day);
+      const keyLabel = KEY_DATES[iso] || null;
+      const shifts = [];
+      let observation = '';
+
+      const isOddParity = dayIndex % 2 === 0; // 1,3,5...31 Dic y 2,4,6... Ene
+
+      // ------------------------------------------------------------------------
+      // A) OFICINAS ABIES
+      // ------------------------------------------------------------------------
+      if (serviceId === 'abies') {
+        if (iso === '2026-12-05') {
+          shifts.push(createShift({
+            shortName: 'Fernando B.',
+            fullName: 'Fernando Baltazar Díaz',
+            type: 'cubre',
+            tag: 'Cubre Turno 24x24',
+            schedule: '07:24 hrs (Reg.) — 07:00 hrs sig.',
+            note: 'Asistencia registrada a las 07:24 hrs cubriendo jornada de 24 hrs en sábado.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Alma Grande',
+            fullName: 'Alma Lidia Grande López',
+            type: 'descanso',
+            tag: 'Descanso',
+            schedule: 'Descanso semanal (Sábado)',
+            note: 'Descanso regular de sábado registrado en incidencias.',
+            showInCell: false
+          }));
+        } else if (iso === '2026-12-06') {
+          shifts.push(createShift({
+            shortName: 'Alma Grande (Extra)',
+            fullName: 'Alma Lidia Grande López',
+            type: 'extra',
+            tag: 'Tiempo Extra Diurno 12h',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Asistencia registrada 07:00 hrs. Tiempo extra cubriendo vacante diurna.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Alma Grande (Noc)',
+            fullName: 'Alma Lidia Grande López',
+            type: 'regular',
+            tag: 'Regular Nocturno 12x12',
+            schedule: '19:55 hrs (Reg.) — 07:00 hrs',
+            note: 'Continúa en su turno nocturno regular (registro 19:55 hrs).'
+          }));
+        } else if (iso === '2026-12-07') {
+          shifts.push(createShift({
+            shortName: 'Vacante Diurno',
+            fullName: 'Vacante Pendiente (Diurno)',
+            type: 'vacante',
+            tag: 'Vacante 12x12',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Turno diurno sin titular asignado.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Alma Grande',
+            fullName: 'Alma Lidia Grande López',
+            type: 'regular',
+            tag: 'Regular Nocturno 12x12',
+            schedule: '19:00 hrs (Reg.) — 07:00 hrs',
+            note: 'Asistencia nocturna regular registrada a las 19:00 hrs.'
+          }));
+        } else if (iso === '2026-12-24') {
+          shifts.push(createShift({
+            shortName: 'Pendiente Cobertura',
+            fullName: 'Vacante Diurno / Cobertura Pendiente',
+            type: 'vacante',
+            tag: 'Pendiente 24h',
+            schedule: '07:00 hrs — 07:00 hrs sig.',
+            note: 'Turno diurno en vacante disponible y turno de Alma Grande pendiente de definir/confirmar.'
+          }));
+          observation = 'Día clave pendiente de asignación: el turno diurno está en vacante disponible y Alma Lidia Grande López (cuyo descanso habitual son los sábados) no estará laborando el día 25, por lo que el servicio queda marcado como Pendiente para confirmar cobertura.';
+        } else if (iso === '2026-12-25') {
+          shifts.push(createShift({
+            shortName: 'Pendiente / Vacante',
+            fullName: 'Vacante Diurno y Nocturno Pendiente',
+            type: 'vacante',
+            tag: 'Pendiente / Vacante',
+            schedule: '07:00 hrs — 07:00 hrs sig.',
+            note: 'Diurno en vacante pendiente; Alma Grande no labora por acuerdo/pendiente navideño.'
+          }));
+          observation = 'Servicio marcado como Pendiente / Vacante en Navidad. Requiere confirmación de cubre turno o apoyo extra para ambos turnos.';
+        } else if (iso === '2026-12-31') {
+          shifts.push(createShift({
+            shortName: 'Alma Grande (Extra)',
+            fullName: 'Alma Lidia Grande López',
+            type: 'extra',
+            tag: 'Extra Diurno 12h',
+            schedule: 'Jue 31/12 07:00 — 19:00 hrs',
+            note: 'Apoyo de 12 hrs diurnas como Tiempo Extra por vacante.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Alma Grande (Noc)',
+            fullName: 'Alma Lidia Grande López',
+            type: 'regular',
+            tag: 'Regular Nocturno 12h',
+            schedule: 'Jue 31/12 19:00 — Vie 01/01 07:00',
+            note: 'Cubre su turno nocturno regular completando 24 horas continuas.'
+          }));
+          observation = 'Cobertura de 24 horas continuas por Alma Lidia Grande López: ingresa el Jueves 31/12 a las 07:00 hrs (12h extra diurno + 12h regular nocturno) y sale el Viernes 01/01 a las 07:00 hrs.';
+        } else if (iso === '2027-01-01') {
+          shifts.push(createShift({
+            shortName: 'Vacante Diurno',
+            fullName: 'Vacante Pendiente (Diurno)',
+            type: 'vacante',
+            tag: 'Vacante 12x12',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Alma Grande sale a las 07:00 hrs tras su jornada de 24 hrs. Diurno en vacante.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Alma Grande',
+            fullName: 'Alma Lidia Grande López',
+            type: 'regular',
+            tag: 'Regular Nocturno 12x12',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Retoma su turno nocturno regular de 12 hrs.'
+          }));
+          observation = 'Alma Lidia Grande López concluye su cobertura de Fin de Año a las 07:00 hrs del 01/01 y reingresa a las 19:00 hrs en su turno nocturno regular.';
+        } else if (dow === 6) {
+          shifts.push(createShift({
+            shortName: 'Fernando B.',
+            fullName: 'Fernando Baltazar Díaz',
+            type: 'cubre',
+            tag: 'Cubre Turno 24x24',
+            schedule: '07:00 hrs — 07:00 hrs sig.',
+            note: 'Cobertura habitual de sábados (jornada 24x24).'
+          }));
+          shifts.push(createShift({
+            shortName: 'Alma Grande',
+            fullName: 'Alma Lidia Grande López',
+            type: 'descanso',
+            tag: 'Descanso',
+            schedule: 'Descanso semanal (Sábado)',
+            note: 'Descanso regular de sábado.',
+            showInCell: iso === '2027-01-02'
+          }));
+          if (iso === '2027-01-02') {
+            observation = 'Sábado de cierre festivo cubierto normalmente por Fernando Baltazar Díaz (24x24) mientras Alma Grande toma su descanso regular.';
+          }
+        } else {
+          shifts.push(createShift({
+            shortName: 'Vacante Diurno',
+            fullName: 'Vacante Pendiente (Diurno)',
+            type: 'vacante',
+            tag: 'Vacante 12x12',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Turno diurno pendiente de asignación.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Alma Grande',
+            fullName: 'Alma Lidia Grande López',
+            type: 'regular',
+            tag: 'Regular Nocturno 12x12',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Turno nocturno regular de 12 hrs.'
+          }));
+        }
+      }
+
+      // ------------------------------------------------------------------------
+      // B) CLÍNICA CHIHUAHUA
+      // ------------------------------------------------------------------------
+      else if (serviceId === 'chihuahua') {
+        const regKenia = { '2026-12-05': '06:47 hrs', '2026-12-06': '06:55 hrs', '2026-12-07': '06:56 hrs' };
+        const regGuada = { '2026-12-05': '17:48 hrs', '2026-12-06': '18:49 hrs', '2026-12-07': '18:22 hrs' };
+
+        if (iso === '2026-12-24') {
+          shifts.push(createShift({
+            shortName: 'Kenia Sandoval',
+            fullName: 'Kenia Sandoval González',
+            type: 'regular',
+            tag: 'Regular Diurno 12h',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Cubre su turno diurno regular de 12 hrs en Nochebuena.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Guadalupe M. (Inicia 36h)',
+            fullName: 'Guadalupe Maldonado Rodríguez',
+            type: 'regular',
+            tag: 'Regular Nocturno 12h',
+            schedule: '19:00 hrs — 07:00 hrs (Inicia bloque 36h)',
+            note: 'Ingresa a las 19:00 hrs en su turno regular; continuará el 25/12 por acuerdo mutuo.'
+          }));
+          observation = 'Inicio del acuerdo navideño: Kenia Sandoval labora su diurno normal (07:00-19:00) y descansa Navidad. Guadalupe Maldonado inicia jornada continua de 36 hrs a las 19:00 hrs del 24/12 hasta las 07:00 hrs del 26/12.';
+        } else if (iso === '2026-12-25') {
+          shifts.push(createShift({
+            shortName: 'Guadalupe M. (Acuerdo)',
+            fullName: 'Guadalupe Maldonado Rodríguez',
+            type: 'acuerdo',
+            tag: 'Cubre / Acuerdo 12h',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Cubre el turno diurno de Kenia Sandoval (horas a favor que Kenia pagará el 01/01).'
+          }));
+          shifts.push(createShift({
+            shortName: 'Guadalupe M. (Noc)',
+            fullName: 'Guadalupe Maldonado Rodríguez',
+            type: 'regular',
+            tag: 'Regular Nocturno 12h',
+            schedule: '19:00 hrs — Sáb 26/12 07:00 hrs',
+            note: 'Continúa en su turno nocturno normal completando 36 hrs continuas.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Kenia (Descansa)',
+            fullName: 'Kenia Sandoval González',
+            type: 'descanso',
+            tag: 'Descanso por Acuerdo',
+            schedule: 'Descansa Navidad (paga el 01/01)',
+            note: 'Descansa el 25/12 por acuerdo mutuo con Guadalupe Maldonado.',
+            showInCell: true
+          }));
+          observation = 'Bloque de 36 horas continuas de Guadalupe Maldonado (del 24/12 19:00 al 26/12 07:00). Las 12 hrs diurnas cubiertas a Kenia Sandoval serán pagadas el 01/01.';
+        } else if (iso === '2026-12-26') {
+          shifts.push(createShift({
+            shortName: 'Kenia Sandoval',
+            fullName: 'Kenia Sandoval González',
+            type: 'regular',
+            tag: 'Regular Diurno 12h',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Releva a las 07:00 hrs a Guadalupe Maldonado (quien cierra sus 36 hrs continuas).'
+          }));
+          shifts.push(createShift({
+            shortName: 'Guadalupe M.',
+            fullName: 'Guadalupe Maldonado Rodríguez',
+            type: 'regular',
+            tag: 'Regular Nocturno 12h',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Retoma su turno nocturno habitual tras descansar de 07:00 a 19:00 hrs.'
+          }));
+        } else if (iso === '2026-12-31') {
+          shifts.push(createShift({
+            shortName: 'Kenia Sandoval',
+            fullName: 'Kenia Sandoval González',
+            type: 'regular',
+            tag: 'Regular Diurno 12h',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Cubre su turno diurno regular de Fin de Año.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Guadalupe M.',
+            fullName: 'Guadalupe Maldonado Rodríguez',
+            type: 'regular',
+            tag: 'Regular Nocturno 12h',
+            schedule: '19:00 hrs — Vie 01/01 07:00 hrs',
+            note: 'Cubre su turno nocturno regular y sale el 01/01 a las 07:00 hrs.'
+          }));
+          observation = 'Fin de Año cubierto en roles normales: Kenia Sandoval (07:00-19:00) y Guadalupe Maldonado (19:00-07:00 del 01/01).';
+        } else if (iso === '2027-01-01') {
+          shifts.push(createShift({
+            shortName: 'Kenia (Diurno Reg)',
+            fullName: 'Kenia Sandoval González',
+            type: 'regular',
+            tag: 'Regular Diurno 12h',
+            schedule: '07:00 hrs — 19:00 hrs (Inicia 36h)',
+            note: 'Ingresa a las 07:00 hrs iniciando jornada continua de 36 hrs hasta el 02/01 19:00.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Kenia (Pago Hrs)',
+            fullName: 'Kenia Sandoval González',
+            type: 'acuerdo',
+            tag: 'Pago de Horas 12h',
+            schedule: '19:00 hrs — Sáb 02/01 07:00 hrs',
+            note: 'Paga las 12 horas a Guadalupe Maldonado por el apoyo brindado el 25/12.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Guadalupe (Desc)',
+            fullName: 'Guadalupe Maldonado Rodríguez',
+            type: 'descanso',
+            tag: 'Descanso Año Nuevo',
+            schedule: 'Descansa Año Nuevo (por acuerdo)',
+            note: 'Descansa el turno nocturno del 01/01 en compensación por el 25/12.',
+            showInCell: true
+          }));
+          observation = 'Kenia Sandoval inicia jornada continua de 36 hrs (del Vie 01/01 07:00 al Sáb 02/01 19:00), pagando en la noche del 01/01 las horas cubiertas por Guadalupe Maldonado en Navidad.';
+        } else if (iso === '2027-01-02') {
+          shifts.push(createShift({
+            shortName: 'Kenia (Cierra 36h)',
+            fullName: 'Kenia Sandoval González',
+            type: 'regular',
+            tag: 'Regular Diurno 12h',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Completa su jornada continua de 36 hrs y sale a las 19:00 hrs.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Guadalupe M.',
+            fullName: 'Guadalupe Maldonado Rodríguez',
+            type: 'regular',
+            tag: 'Regular Nocturno 12h',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Releva a las 19:00 hrs en su turno nocturno habitual de 12 hrs.'
+          }));
+          observation = 'Cierre del acuerdo festivo: Kenia Sandoval concluye sus 36 hrs a las 19:00 hrs y Guadalupe Maldonado reanuda el rol normal.';
+        } else if (dow === 2) {
+          const regHora = iso === '2026-12-08' ? '07:14 hrs (Reg.) — 07:00 hrs sig.' : '07:00 hrs — 07:00 hrs sig.';
+          shifts.push(createShift({
+            shortName: 'Fernando B.',
+            fullName: 'Fernando Baltazar Díaz',
+            type: 'cubre',
+            tag: 'Cubre Turno 24x24',
+            schedule: regHora,
+            note: iso === '2026-12-08'
+              ? 'Asistencia registrada a las 07:14 hrs cubriendo descansos de martes.'
+              : 'Cubre descansos habitual de martes (jornada 24x24).'
+          }));
+          shifts.push(createShift({
+            shortName: 'Kenia / Guadalupe',
+            fullName: 'Kenia Sandoval y Guadalupe Maldonado',
+            type: 'descanso',
+            tag: 'Descanso Semanal',
+            schedule: 'Descanso habitual (Martes)',
+            note: 'Descanso semanal correspondiente de ambos titulares.',
+            showInCell: false
+          }));
+        } else {
+          shifts.push(createShift({
+            shortName: 'Kenia Sandoval',
+            fullName: 'Kenia Sandoval González',
+            type: 'regular',
+            tag: 'Regular Diurno 12x12',
+            schedule: regKenia[iso] ? `${regKenia[iso]} (Reg.) — 19:00 hrs` : '07:00 hrs — 19:00 hrs',
+            note: regKenia[iso] ? `Asistencia registrada a las ${regKenia[iso]}.` : 'Turno diurno regular de 12 hrs.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Guadalupe M.',
+            fullName: 'Guadalupe Maldonado Rodríguez',
+            type: 'regular',
+            tag: 'Regular Nocturno 12x12',
+            schedule: regGuada[iso] ? `${regGuada[iso]} (Reg.) — 07:00 hrs` : '19:00 hrs — 07:00 hrs',
+            note: regGuada[iso] ? `Asistencia registrada a las ${regGuada[iso]}.` : 'Turno nocturno regular de 12 hrs.'
+          }));
+        }
+      }
+
+      // ------------------------------------------------------------------------
+      // C) CLÍNICA ROSARITO
+      // ------------------------------------------------------------------------
+      else if (serviceId === 'rosarito') {
+        if (iso === '2026-12-05') {
+          shifts.push(createShift({
+            shortName: 'Olga Lucía',
+            fullName: 'Olga Lucía Colmenares Núñez',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: '07:00 hrs / Cont. 19:07 hrs',
+            note: 'Asistencia diurna 07:00 hrs y continuación nocturna 19:07 hrs.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar Reyes',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'regular',
+            tag: 'Apoyo Nocturno 12x12',
+            schedule: '21:25 hrs (Reg.) — 07:00 hrs',
+            note: 'Asistencia registrada a las 21:25 hrs.'
+          }));
+        } else if (iso === '2026-12-06') {
+          shifts.push(createShift({
+            shortName: 'Lourdes Gpe.',
+            fullName: 'Lourdes Guadalupe Aguilar Caballero',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: '07:24 hrs / Cont. 18:58 hrs',
+            note: 'Asistencia diurna 07:24 hrs y continuación nocturna 18:58 hrs.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar (FALTA)',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'vacante',
+            tag: 'Falta Nocturna',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Incidencia registrada: FALTA en turno de apoyo nocturno.'
+          }));
+        } else if (iso === '2026-12-07') {
+          shifts.push(createShift({
+            shortName: 'Olga Lucía',
+            fullName: 'Olga Lucía Colmenares Núñez',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: '07:04 hrs / Cont. 19:00 hrs',
+            note: 'Asistencia diurna 07:04 hrs y continuación nocturna 19:00 hrs.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar Reyes',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'regular',
+            tag: 'Apoyo Nocturno 12x12',
+            schedule: '19:00 hrs (Reg.) — 07:00 hrs',
+            note: 'Asistencia nocturna registrada puntualmente a las 19:00 hrs.'
+          }));
+        } else if (iso === '2026-12-08') {
+          shifts.push(createShift({
+            shortName: 'Olga (Extra Diu)',
+            fullName: 'Olga Lucía Colmenares Núñez',
+            type: 'extra',
+            tag: 'Extra Diurno 12x12',
+            schedule: '06:50 hrs (Reg.) — 19:00 hrs',
+            note: 'Cubre Tiempo Extra Diurno por falta de Lourdes Guadalupe Aguilar Caballero.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Lourdes (FALTA)',
+            fullName: 'Lourdes Guadalupe Aguilar Caballero',
+            type: 'vacante',
+            tag: 'Falta 24x24',
+            schedule: '07:00 hrs — 07:00 hrs sig.',
+            note: 'Incidencia registrada: FALTA. Derivó en extra diurno de Olga Lucía.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar Reyes',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'regular',
+            tag: 'Apoyo Nocturno 12x12',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Apoyo nocturno regular cubriendo la noche.'
+          }));
+        } else if (iso === '2026-12-24') {
+          shifts.push(createShift({
+            shortName: 'Lourdes Gpe.',
+            fullName: 'Lourdes Guadalupe Aguilar Caballero',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: 'Jue 24/12 07:00 — Vie 25/12 07:00',
+            note: 'Cubre su turno regular de 24 hrs manteniendo el acceso 100% cubierto.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar (Plan Fest.)',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'acuerdo',
+            tag: 'Día Libre Festivo',
+            schedule: 'Descansa Nochebuena (Compensa 31/12)',
+            note: 'Toma Nochebuena libre dentro del Plan Festivo; compensa 12h diurnas el 31/12.'
+          }));
+          observation = 'Plan Festivo Rosarito (100% cubierto): Ámbar de Jesús disfruta Nochebuena libre y compensará el turno diurno del 31/12. Lourdes Guadalupe cubre las 24 hrs regulares sin dejar el servicio descubierto.';
+        } else if (iso === '2026-12-25') {
+          shifts.push(createShift({
+            shortName: 'Olga Lucía',
+            fullName: 'Olga Lucía Colmenares Núñez',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: 'Vie 25/12 07:00 — Sáb 26/12 07:00',
+            note: 'Cubre su turno regular 24x24 en Navidad.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar Reyes',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'regular',
+            tag: 'Apoyo Nocturno 12x12',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Apoyo nocturno regular de 12 hrs.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Lourdes (Descansa)',
+            fullName: 'Lourdes Guadalupe Aguilar Caballero',
+            type: 'descanso',
+            tag: 'Descanso Navidad',
+            schedule: 'Descanso natural 24x24',
+            note: 'Disfruta Navidad libre conforme a su rol natural 24x24.',
+            showInCell: true
+          }));
+          observation = 'Plan Festivo Rosarito: Lourdes Guadalupe descansa Navidad por su rol natural 24x24, mientras Olga Lucía y Ámbar mantienen cobertura completa.';
+        } else if (iso === '2026-12-30') {
+          shifts.push(createShift({
+            shortName: 'Lourdes Gpe.',
+            fullName: 'Lourdes Guadalupe Aguilar Caballero',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: 'Mié 30/12 07:00 — Jue 31/12 07:00',
+            note: 'Cubre su turno regular 24x24.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar (Descanso)',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'descanso',
+            tag: 'Descanso Semanal',
+            schedule: 'Descanso previo al 31/12',
+            note: 'Toma su descanso semanal el miércoles para ingresar descansada el 31/12 a las 07:00 hrs.',
+            showInCell: true
+          }));
+        } else if (iso === '2026-12-31') {
+          shifts.push(createShift({
+            shortName: 'Ámbar (Pago Hrs)',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'acuerdo',
+            tag: 'Pago de Horas / Permuta 12h',
+            schedule: 'Jue 31/12 07:00 — 19:00 hrs',
+            note: 'Cubre el turno diurno en compensación por su descanso de Nochebuena (24/12).'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar (Noc Reg)',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'regular',
+            tag: 'Apoyo Nocturno 12h',
+            schedule: 'Jue 31/12 19:00 — Vie 01/01 07:00',
+            note: 'Continúa su turno nocturno regular completando 24 hrs continuas.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Olga (Plan Fest.)',
+            fullName: 'Olga Lucía Colmenares Núñez',
+            type: 'acuerdo',
+            tag: 'Día Libre Fin de Año',
+            schedule: 'Descansa 31/12 por Plan Festivo',
+            note: 'Toma Fin de Año libre dentro del plan equitativo entre las 3 colaboradoras.'
+          }));
+          observation = 'Plan Festivo Rosarito: Olga Lucía disfruta Fin de Año libre. Ámbar de Jesús cubre 24 hrs continuas (07:00 del 31/12 a 07:00 del 01/01: 12h pago de horas + 12h regular). Nota operativa: si se requiere un 2do elemento nocturno la noche del 31, Lourdes Guadalupe puede cubrir apoyo nocturno como Tiempo Extra.';
+        } else if (iso === '2027-01-01') {
+          shifts.push(createShift({
+            shortName: 'Lourdes Gpe.',
+            fullName: 'Lourdes Guadalupe Aguilar Caballero',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: 'Vie 01/01 07:00 — Sáb 02/01 07:00',
+            note: 'Cubre su turno regular 24x24 en Año Nuevo.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar Reyes',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'regular',
+            tag: 'Apoyo Nocturno 12x12',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Retoma apoyo nocturno tras descansar 12 hrs de día.'
+          }));
+          observation = 'Lourdes Guadalupe cubre 24 hrs regulares. Ámbar retoma su apoyo nocturno a las 19:00 hrs tras 12 hrs de descanso (opción documentada: Olga Lucía puede cubrir estas 12 hrs nocturnas como pago de horas a Ámbar si requiere descanso completo).';
+        } else if (iso === '2027-01-02') {
+          shifts.push(createShift({
+            shortName: 'Olga Lucía',
+            fullName: 'Olga Lucía Colmenares Núñez',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: 'Sáb 02/01 07:00 — Dom 03/01 07:00',
+            note: 'Retoma su rol regular 24x24.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Ámbar Reyes',
+            fullName: 'Ámbar de Jesús Reyes Santiago',
+            type: 'regular',
+            tag: 'Apoyo Nocturno 12x12',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Apoyo nocturno regular de 12 hrs.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Lourdes (Descansa)',
+            fullName: 'Lourdes Guadalupe Aguilar Caballero',
+            type: 'descanso',
+            tag: 'Descanso 24x24',
+            schedule: 'Descanso regular 24x24',
+            note: 'Descanso correspondiente tras su guardia del 01/01.',
+            showInCell: false
+          }));
+          observation = 'Reincorporación normal de roles tras el cierre de fiestas.';
+        } else {
+          if (isOddParity) {
+            shifts.push(createShift({
+              shortName: 'Olga Lucía',
+              fullName: 'Olga Lucía Colmenares Núñez',
+              type: 'regular',
+              tag: 'Regular 24x24',
+              schedule: '07:00 hrs — 07:00 hrs sig.',
+              note: 'Turno regular de 24 horas.'
+            }));
+          } else {
+            shifts.push(createShift({
+              shortName: 'Lourdes Gpe.',
+              fullName: 'Lourdes Guadalupe Aguilar Caballero',
+              type: 'regular',
+              tag: 'Regular 24x24',
+              schedule: '07:00 hrs — 07:00 hrs sig.',
+              note: 'Turno regular de 24 horas.'
+            }));
+          }
+
+          if (dow === 3) {
+            shifts.push(createShift({
+              shortName: 'Ámbar (Descanso)',
+              fullName: 'Ámbar de Jesús Reyes Santiago',
+              type: 'descanso',
+              tag: 'Descanso Semanal',
+              schedule: 'Descanso habitual (Miércoles)',
+              note: 'Descanso semanal de apoyo nocturno.',
+              showInCell: false
+            }));
+          } else {
+            shifts.push(createShift({
+              shortName: 'Ámbar Reyes',
+              fullName: 'Ámbar de Jesús Reyes Santiago',
+              type: 'regular',
+              tag: 'Apoyo Nocturno 12x12',
+              schedule: '19:00 hrs — 07:00 hrs',
+              note: 'Apoyo nocturno regular de 12 horas.'
+            }));
+          }
+        }
+      }
+
+      // ------------------------------------------------------------------------
+      // D) CLÍNICA EL NIÑO
+      // ------------------------------------------------------------------------
+      else if (serviceId === 'elnino') {
+        const regAna = { '2026-12-05': '07:00 hrs / Cont. 18:30 hrs', '2026-12-07': '07:02 hrs / Cont. 18:27 hrs' };
+        const regLiliana = { '2026-12-06': '07:00 hrs / Cont. 19:04 hrs', '2026-12-08': '07:19 hrs (Reg.) — 07:00 hrs sig.' };
+        const isAfterSwitch = dayIndex >= 19; // A partir del 20 de Diciembre (dayIndex 19)
+
+        if (isOddParity) {
+          shifts.push(createShift({
+            shortName: 'Ana Laura',
+            fullName: 'Ana Laura Pacheco Velázquez',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: regAna[iso] || '07:00 hrs — 07:00 hrs sig.',
+            note: regAna[iso]
+              ? `Asistencia registrada (${regAna[iso]}).`
+              : 'Turno regular de 24 horas.'
+          }));
+          shifts.push(createShift({
+            shortName: isAfterSwitch ? 'Jazziri (Descansa)' : 'Liliana (Descansa)',
+            fullName: isAfterSwitch ? 'Jazziri Esmeralda Guzmán Herrera' : 'Liliana Elideth Roblero Gamboa',
+            type: 'descanso',
+            tag: 'Descanso 24x24',
+            schedule: 'Descanso por rol 24x24',
+            note: 'Descanso correspondiente.',
+            showInCell: false
+          }));
+        } else {
+          if (!isAfterSwitch) {
+            shifts.push(createShift({
+              shortName: 'Liliana Elideth',
+              fullName: 'Liliana Elideth Roblero Gamboa',
+              type: 'regular',
+              tag: 'Regular 24x24',
+              schedule: regLiliana[iso] || '07:00 hrs — 07:00 hrs sig.',
+              note: regLiliana[iso]
+                ? `Asistencia registrada (${regLiliana[iso]}).`
+                : 'Turno regular de 24 horas (previo a baja del 20/12).'
+            }));
+          } else {
+            shifts.push(createShift({
+              shortName: iso === '2026-12-20' ? 'Jazziri (Ingreso 24h)' : 'Jazziri Esmeralda',
+              fullName: 'Jazziri Esmeralda Guzmán Herrera',
+              type: iso === '2026-12-20' ? 'acuerdo' : 'regular',
+              tag: iso === '2026-12-20' ? 'Cambio de Servicio 24x24' : 'Regular 24x24',
+              schedule: '07:00 hrs — 07:00 hrs sig.',
+              note: iso === '2026-12-20'
+                ? 'Inicia cambio desde Clínica El Ranchito (12x12) a Clínica El Niño (24x24) por baja de Liliana Elideth Roblero Gamboa.'
+                : 'Turno regular de 24 horas.'
+            }));
+          }
+          shifts.push(createShift({
+            shortName: 'Ana Laura (Descansa)',
+            fullName: 'Ana Laura Pacheco Velázquez',
+            type: 'descanso',
+            tag: 'Descanso 24x24',
+            schedule: 'Descanso por rol 24x24',
+            note: 'Descanso correspondiente.',
+            showInCell: false
+          }));
+        }
+
+        if (iso === '2026-12-20') {
+          observation = 'Cambio operativo: por baja de Liliana Elideth Roblero Gamboa, Jazziri Esmeralda Guzmán Herrera se incorpora a Clínica El Niño cambiando su jornada de 12x12 a 24x24.';
+        } else if (iso === '2026-12-24') {
+          observation = 'Nochebuena cubierta por Jazziri Esmeralda Guzmán Herrera (entra Jue 24/12 a las 07:00 hrs y sale Vie 25/12 a las 07:00 hrs). Ana Laura descansa.';
+        } else if (iso === '2026-12-25') {
+          observation = 'Navidad cubierta por Ana Laura Pacheco Velázquez (entra Vie 25/12 a las 07:00 hrs y sale Sáb 26/12 a las 07:00 hrs). Jazziri descansa.';
+        } else if (iso === '2026-12-31') {
+          observation = 'Fin de Año cubierto por Ana Laura Pacheco Velázquez (entra Jue 31/12 a las 07:00 hrs y sale Vie 01/01 a las 07:00 hrs). Jazziri descansa.';
+        } else if (iso === '2027-01-01') {
+          observation = 'Año Nuevo cubierto por Jazziri Esmeralda Guzmán Herrera (entra Vie 01/01 a las 07:00 hrs y sale Sáb 02/01 a las 07:00 hrs). Ana Laura descansa.';
+        } else if (iso === '2027-01-02') {
+          observation = 'Cierre festivo cubierto por Ana Laura Pacheco Velázquez (entra Sáb 02/01 a las 07:00 hrs y sale Dom 03/01 a las 07:00 hrs). Jazziri descansa.';
+        }
+      }
+
+      // ------------------------------------------------------------------------
+      // E) CLÍNICA EL RANCHITO
+      // ------------------------------------------------------------------------
+      else if (serviceId === 'elranchito') {
+        const regJazziri = {
+          '2026-12-05': '06:56 hrs',
+          '2026-12-06': '07:00 hrs',
+          '2026-12-07': '06:45 hrs',
+          '2026-12-08': '06:59 hrs'
+        };
+        const regClaudia = {
+          '2026-12-05': '18:50 hrs',
+          '2026-12-06': '18:53 hrs',
+          '2026-12-07': '18:50 hrs'
+        };
+        const isAfterSwitch = dayIndex >= 19; // 20 Dic en adelante
+
+        if (iso === '2026-12-23') {
+          shifts.push(createShift({
+            shortName: 'Vacante Diurno',
+            fullName: 'Vacante Diurno (Cambio de Jazziri)',
+            type: 'vacante',
+            tag: 'Vacante 12x12',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Vacante diurna generada tras el cambio de Jazziri a Clínica El Niño.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Claudia (Inicia Ext.)',
+            fullName: 'Claudia del Carmen González López',
+            type: 'regular',
+            tag: 'Regular Nocturno 12h',
+            schedule: 'Mié 23/12 19:00 — Jue 24/12 07:00',
+            note: 'Inicia cobertura extendida de Nochebuena y Navidad (continuará el 24 y 25 como tiempo extra).'
+          }));
+          observation = 'Claudia del Carmen inicia su turno nocturno regular a las 19:00 hrs del Miércoles 23/12 y permanecerá cubriendo hasta las 19:00 hrs del Viernes 25/12.';
+        } else if (iso === '2026-12-24') {
+          shifts.push(createShift({
+            shortName: 'Claudia (Extra Diu)',
+            fullName: 'Claudia del Carmen González López',
+            type: 'extra',
+            tag: 'Tiempo Extra Diurno 12h',
+            schedule: '07:00 hrs — 19:00 hrs',
+            note: 'Cubre en su día de descanso (Jueves) como Tiempo Extra.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Claudia (Extra Noc)',
+            fullName: 'Claudia del Carmen González López',
+            type: 'extra',
+            tag: 'Tiempo Extra Nocturno 12h',
+            schedule: '19:00 hrs — Vie 25/12 07:00 hrs',
+            note: 'Continúa las 12 horas nocturnas como Tiempo Extra en su día de descanso.'
+          }));
+          observation = 'Claudia del Carmen cubre 24 horas continuas como Tiempo Extra en su día de descanso (Jueves 24/12), enlazando desde el Miércoles 23/12 a las 19:00 hrs.';
+        } else if (iso === '2026-12-25') {
+          shifts.push(createShift({
+            shortName: 'Claudia (Extra Diu)',
+            fullName: 'Claudia del Carmen González López',
+            type: 'extra',
+            tag: 'Tiempo Extra Diurno 12h',
+            schedule: '07:00 hrs — 19:00 hrs (Sale 7:00 pm)',
+            note: 'Concluye su cobertura extendida de Nochebuena y Navidad saliendo el Viernes 25/12 a las 19:00 hrs.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Relevo / Pendiente',
+            fullName: 'Relevo Nocturno Pendiente',
+            type: 'vacante',
+            tag: 'Pendiente Nocturno',
+            schedule: '19:00 hrs — 07:00 hrs',
+            note: 'Relevo requerido por descanso de Claudia tras su jornada extendida desde el 23/12.'
+          }));
+          observation = 'Claudia del Carmen sale a las 19:00 hrs (7:00 pm) del Viernes 25/12 tras cubrir de forma continua desde el Miércoles 23/12. Turno nocturno del 25/12 marcado como Relevo / Pendiente.';
+        } else if (iso === '2026-12-31') {
+          shifts.push(createShift({
+            shortName: 'Fernando B.',
+            fullName: 'Fernando Baltazar Díaz',
+            type: 'cubre',
+            tag: 'Cubre Turno 24x24',
+            schedule: 'Jue 31/12 07:00 — Vie 01/01 07:00',
+            note: 'Cubre el turno completo de 24 horas en Fin de Año.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Claudia (Descansa)',
+            fullName: 'Claudia del Carmen González López',
+            type: 'descanso',
+            tag: 'Descanso Semanal',
+            schedule: 'Descanso regular (Jueves)',
+            note: 'Toma su descanso habitual de jueves en Fin de Año.',
+            showInCell: true
+          }));
+          observation = 'Fin de Año cubierto por Fernando Baltazar Díaz (Cubre Turno 24x24: entra Jue 31/12 07:00 hrs y sale Vie 01/01 07:00 hrs). Claudia del Carmen descansa.';
+        } else if (dow === 4) {
+          shifts.push(createShift({
+            shortName: 'Fernando B.',
+            fullName: 'Fernando Baltazar Díaz',
+            type: 'cubre',
+            tag: 'Cubre Turno 24x24',
+            schedule: '07:00 hrs — 07:00 hrs sig.',
+            note: 'Cobertura habitual de jueves (jornada 24x24).'
+          }));
+          shifts.push(createShift({
+            shortName: 'Claudia (Descansa)',
+            fullName: 'Claudia del Carmen González López',
+            type: 'descanso',
+            tag: 'Descanso Semanal',
+            schedule: 'Descanso regular (Jueves)',
+            note: 'Descanso semanal de jueves.',
+            showInCell: false
+          }));
+        } else {
+          if (!isAfterSwitch) {
+            shifts.push(createShift({
+              shortName: 'Jazziri Esmeralda',
+              fullName: 'Jazziri Esmeralda Guzmán Herrera',
+              type: 'regular',
+              tag: 'Regular Diurno 12x12',
+              schedule: regJazziri[iso] ? `${regJazziri[iso]} (Reg.) — 19:00 hrs` : '07:00 hrs — 19:00 hrs',
+              note: regJazziri[iso] ? `Asistencia registrada a las ${regJazziri[iso]}.` : 'Turno diurno regular de 12 hrs.'
+            }));
+          } else {
+            shifts.push(createShift({
+              shortName: 'Vacante Diurno',
+              fullName: 'Vacante Diurno (Cambio de Jazziri a El Niño)',
+              type: 'vacante',
+              tag: 'Vacante 12x12',
+              schedule: '07:00 hrs — 19:00 hrs',
+              note: 'Vacante por cambio de Jazziri Esmeralda a Clínica El Niño a partir del 20/12.'
+            }));
+          }
+          shifts.push(createShift({
+            shortName: 'Claudia del C.',
+            fullName: 'Claudia del Carmen González López',
+            type: 'regular',
+            tag: 'Regular Nocturno 12x12',
+            schedule: regClaudia[iso] ? `${regClaudia[iso]} (Reg.) — 07:00 hrs` : '19:00 hrs — 07:00 hrs',
+            note: regClaudia[iso] ? `Asistencia registrada a las ${regClaudia[iso]}.` : 'Turno nocturno regular de 12 hrs.'
+          }));
+
+          if (iso === '2027-01-01') {
+            observation = 'Fernando Baltazar Díaz sale a las 07:00 hrs. Turno diurno en vacante por cubrir y Claudia del Carmen retoma su turno nocturno regular a las 19:00 hrs.';
+          } else if (iso === '2027-01-02') {
+            observation = 'Turno diurno en vacante por cubrir; Claudia del Carmen cubre su turno nocturno regular (19:00-07:00).';
+          }
+        }
+      }
+
+      // ------------------------------------------------------------------------
+      // F) CLÍNICA MANEADERO
+      // ------------------------------------------------------------------------
+      else if (serviceId === 'maneadero') {
+        const regMaria = { '2026-12-05': '07:00 hrs / Cont. 17:51 hrs', '2026-12-07': '07:01 hrs (Reg.) — 07:00 hrs sig.' };
+        const regNancy = { '2026-12-06': '06:53 hrs / Cont. 18:50 hrs', '2026-12-08': '06:47 hrs (Reg.) — 07:00 hrs sig.' };
+        const regJessica = { '2026-12-06': '18:49 hrs (Reg.) — 07:00 hrs', '2026-12-07': '18:41 hrs (Reg.) — 07:00 hrs' };
+
+        if (isOddParity) {
+          shifts.push(createShift({
+            shortName: 'María Guadalupe',
+            fullName: 'María Guadalupe Martínez Bedolla',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: regMaria[iso] || '07:00 hrs — 07:00 hrs sig.',
+            note: regMaria[iso] ? `Asistencia registrada (${regMaria[iso]}).` : 'Turno regular 24x24 sin cambios.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Nancy (Descansa)',
+            fullName: 'Nancy Yesenia Martínez Briviesca',
+            type: 'descanso',
+            tag: 'Descanso 24x24',
+            schedule: 'Descanso por rol 24x24',
+            note: 'Descanso regular 24x24.',
+            showInCell: false
+          }));
+        } else {
+          shifts.push(createShift({
+            shortName: 'Nancy Yesenia',
+            fullName: 'Nancy Yesenia Martínez Briviesca',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: regNancy[iso] || '07:00 hrs — 07:00 hrs sig.',
+            note: regNancy[iso] ? `Asistencia registrada (${regNancy[iso]}).` : 'Turno regular 24x24 sin cambios.'
+          }));
+          shifts.push(createShift({
+            shortName: 'María Gpe. (Desc)',
+            fullName: 'María Guadalupe Martínez Bedolla',
+            type: 'descanso',
+            tag: 'Descanso 24x24',
+            schedule: 'Descanso por rol 24x24',
+            note: 'Descanso regular 24x24.',
+            showInCell: false
+          }));
+        }
+
+        if (dow === 6) {
+          shifts.push(createShift({
+            shortName: 'Jessica (Descansa)',
+            fullName: 'Jessica Yesenia Rentería Rentería',
+            type: 'descanso',
+            tag: 'Descanso Semanal',
+            schedule: 'Descanso habitual (Sábado)',
+            note: 'Descanso semanal de sábado sin cambios.',
+            showInCell: iso === '2027-01-02'
+          }));
+        } else {
+          shifts.push(createShift({
+            shortName: 'Jessica Yesenia',
+            fullName: 'Jessica Yesenia Rentería Rentería',
+            type: 'regular',
+            tag: 'Apoyo Nocturno 12x12',
+            schedule: regJessica[iso] || '19:00 hrs — 07:00 hrs',
+            note: regJessica[iso] ? `Asistencia registrada (${regJessica[iso]}).` : 'Apoyo nocturno regular de 12 hrs.'
+          }));
+        }
+
+        if (keyLabel) {
+          observation = 'Itinerario laboral sin cambios en días festivos: María Guadalupe y Nancy Yesenia mantienen su rol 24x24, y Jessica Yesenia mantiene su apoyo nocturno con descansos en sábado.';
+        }
+      }
+
+      // ------------------------------------------------------------------------
+      // G) CLÍNICA SAN QUINTÍN
+      // ------------------------------------------------------------------------
+      else if (serviceId === 'sanquintin') {
+        const regPedro = { '2026-12-05': '06:52 hrs / Cont. 18:54 hrs', '2026-12-07': '06:51 hrs / Cont. 18:50 hrs' };
+        const regGriselda = { '2026-12-06': '07:10 hrs / Cont. 18:59 hrs', '2026-12-08': '06:55 hrs (Reg.) — 07:00 hrs sig.' };
+        const regKeila = { '2026-12-06': '18:58 hrs (Reg.) — 07:00 hrs', '2026-12-07': '18:50 hrs (Reg.) — 07:00 hrs' };
+
+        if (isOddParity) {
+          shifts.push(createShift({
+            shortName: 'Pedro Alvarado',
+            fullName: 'Pedro Alvarado Macías',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: regPedro[iso] || '07:00 hrs — 07:00 hrs sig.',
+            note: regPedro[iso] ? `Asistencia registrada (${regPedro[iso]}).` : 'Turno regular 24x24.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Griselda (Desc)',
+            fullName: 'Griselda Guzmán Aguilar',
+            type: 'descanso',
+            tag: 'Descanso 24x24',
+            schedule: 'Descanso por rol 24x24',
+            note: 'Descanso regular 24x24.',
+            showInCell: false
+          }));
+        } else {
+          shifts.push(createShift({
+            shortName: 'Griselda Guzmán',
+            fullName: 'Griselda Guzmán Aguilar',
+            type: 'regular',
+            tag: 'Regular 24x24',
+            schedule: regGriselda[iso] || '07:00 hrs — 07:00 hrs sig.',
+            note: regGriselda[iso] ? `Asistencia registrada (${regGriselda[iso]}).` : 'Turno regular 24x24.'
+          }));
+          shifts.push(createShift({
+            shortName: 'Pedro (Descansa)',
+            fullName: 'Pedro Alvarado Macías',
+            type: 'descanso',
+            tag: 'Descanso 24x24',
+            schedule: 'Descanso por rol 24x24',
+            note: 'Descanso regular 24x24.',
+            showInCell: false
+          }));
+        }
+
+        // Regla especial de descansos recorridos de Keila Isabel Ojendiz Quiñones:
+        // Sáb 5 Dic (habitual), Sáb 12 Dic (habitual - inicio ajuste), Vie 18 Dic (recorrido), Jue 24 Dic (recorrido),
+        // Trabaja Sáb 19 y Sáb 26 Dic. En Enero 2027 retoma Sábados (2, 9, 16, 23, 30).
+        const keilaRestDates = new Set(['2026-12-05', '2026-12-12', '2026-12-18', '2026-12-24']);
+        const isKeilaRest = (year === 2026) ? keilaRestDates.has(iso) : (dow === 6);
+
+        if (isKeilaRest) {
+          const isRecorrido = iso === '2026-12-18' || iso === '2026-12-24';
+          shifts.push(createShift({
+            shortName: isRecorrido ? 'Keila (Desc. Rec.)' : 'Keila (Descansa)',
+            fullName: 'Keila Isabel Ojendiz Quiñones',
+            type: isRecorrido ? 'acuerdo' : 'descanso',
+            tag: isRecorrido ? 'Descanso Recorrido' : 'Descanso Semanal',
+            schedule: isRecorrido ? 'Ajuste de descanso (12 → 18 → 24 Dic)' : 'Descanso habitual (Sábado)',
+            note: iso === '2026-12-18'
+              ? 'Descansa el Viernes 18/12 y trabaja el Sábado 19/12 como parte del ajuste para descansar el 24/12.'
+              : iso === '2026-12-24'
+                ? 'Descansa Nochebuena (24/12) por descanso recorrido; trabaja Viernes 25/12 y Sábado 26/12.'
+                : iso === '2026-12-12'
+                  ? 'Descanso habitual de sábado; a partir de aquí inicia el recorrido de descansos (12 → 18 → 24 Dic).'
+                  : 'Descanso habitual de sábado.',
+            showInCell: isRecorrido || iso === '2026-12-12' || iso === '2027-01-02'
+          }));
+        } else {
+          const isWorkedSat = iso === '2026-12-19' || iso === '2026-12-26';
+          shifts.push(createShift({
+            shortName: isWorkedSat ? 'Keila (Sáb Lab.)' : 'Keila Isabel',
+            fullName: 'Keila Isabel Ojendiz Quiñones',
+            type: 'regular',
+            tag: isWorkedSat ? 'Apoyo Nocturno (Ajuste)' : 'Apoyo Nocturno 12x12',
+            schedule: regKeila[iso] || '19:00 hrs — 07:00 hrs',
+            note: isWorkedSat
+              ? 'Labora este sábado en compensación por su descanso recorrido en diciembre.'
+              : (regKeila[iso] ? `Asistencia registrada (${regKeila[iso]}).` : 'Apoyo nocturno regular de 12 hrs.')
+          }));
+        }
+
+        if (iso === '2026-12-18') {
+          observation = 'Ajuste de descanso de Keila Isabel: descansa el Viernes 18/12 y labora el Sábado 19/12 para poder descansar el Jueves 24/12.';
+        } else if (iso === '2026-12-24') {
+          observation = 'Nochebuena: Griselda Guzmán Aguilar cubre 24x24 regular. Keila Isabel toma su descanso recorrido (12 → 18 → 24 Dic). Pedro descansa.';
+        } else if (iso === '2026-12-25') {
+          observation = 'Navidad: Pedro Alvarado Macías cubre 24x24 regular y Keila Isabel cubre apoyo nocturno 12x12. Griselda descansa.';
+        } else if (iso === '2026-12-31') {
+          observation = 'Fin de Año: Pedro Alvarado Macías cubre 24x24 regular y Keila Isabel cubre apoyo nocturno 12x12. Griselda descansa.';
+        } else if (iso === '2027-01-01') {
+          observation = 'Año Nuevo: Griselda Guzmán Aguilar cubre 24x24 regular y Keila Isabel cubre apoyo nocturno 12x12. Pedro descansa.';
+        } else if (iso === '2027-01-02') {
+          observation = 'Cierre festivo: Pedro Alvarado Macías cubre 24x24 regular. Keila Isabel reincorpora su descanso habitual de sábados en Enero 2027.';
+        }
+      }
+
+      return { iso, year, month, day, dow, dayIndex, keyLabel, shifts, observation };
+    }
+
+    /* ==========================================================================
+       4. ESTADO DE LA APLICACIÓN Y REFERENCIAS DOM
+       ========================================================================== */
+    const state = {
+      selectedServiceId: null, // Estado inicial EN BLANCO
+      monthIdx: 0,             // 0 = Diciembre 2026, 1 = Enero 2027
+      modalDayIndex: null      // Índice absoluto (0..61) abierto en modal
+    };
+
+    const dom = {
+      dropdown: document.getElementById('serviceDropdown'),
+      dropdownTrigger: document.getElementById('dropdownTrigger'),
+      dropdownSelectedText: document.getElementById('dropdownSelectedText'),
+      dropdownMenu: document.getElementById('dropdownMenu'),
+      prevMonthBtn: document.getElementById('prevMonthBtn'),
+      nextMonthBtn: document.getElementById('nextMonthBtn'),
+      monthLabel: document.getElementById('monthLabel'),
+      calendarGrid: document.getElementById('calendarGrid'),
+      modalBackdrop: document.getElementById('dayModalBackdrop'),
+      modalCard: document.getElementById('dayModalCard'),
+      modalServiceName: document.getElementById('modalServiceName'),
+      modalDateTitle: document.getElementById('modalDateTitle'),
+      modalBody: document.getElementById('modalBody'),
+      modalPrevDay: document.getElementById('modalPrevDay'),
+      modalNextDay: document.getElementById('modalNextDay'),
+      modalCloseBtn: document.getElementById('modalCloseBtn')
+    };
+
+    /* ==========================================================================
+       5. DROPDOWN CUSTOM ANIMADO
+       ========================================================================== */
+    function initDropdown() {
+      dom.dropdownMenu.innerHTML = '';
+      SERVICES.forEach(srv => {
+        const li = document.createElement('li');
+        li.className = 'dropdown-item';
+        li.setAttribute('role', 'option');
+        li.dataset.id = srv.id;
+        li.innerHTML = `<span>${srv.name}</span><span class="dropdown-item-dot"></span>`;
+        li.addEventListener('click', () => selectService(srv.id));
+        dom.dropdownMenu.appendChild(li);
+      });
+
+      dom.dropdownTrigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = dom.dropdown.classList.toggle('open');
+        dom.dropdownTrigger.setAttribute('aria-expanded', String(isOpen));
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!dom.dropdown.contains(e.target)) {
+          closeDropdown();
+        }
+      });
+    }
+
+    function closeDropdown() {
+      dom.dropdown.classList.remove('open');
+      dom.dropdownTrigger.setAttribute('aria-expanded', 'false');
+    }
+
+    function selectService(serviceId) {
+      state.selectedServiceId = serviceId;
+      const srv = SERVICES.find(s => s.id === serviceId);
+      dom.dropdownSelectedText.textContent = srv ? srv.name : 'Seleccionar servicio...';
+      dom.dropdownSelectedText.classList.toggle('placeholder', !srv);
+
+      dom.dropdownMenu.querySelectorAll('.dropdown-item').forEach(el => {
+        el.classList.toggle('active', el.dataset.id === serviceId);
+      });
+
+      closeDropdown();
+      renderCalendar(0, true);
+    }
+
+    /* ==========================================================================
+       6. RENDERIZADO DEL CALENDARIO + ANIMACIONES AVANZADAS EN JS
+       ========================================================================== */
+    function attachCellHoverAnimation(cell) {
+      const spotlight = cell.querySelector('.cell-spotlight');
+
+      cell.addEventListener('mouseenter', () => {
+        cell.classList.add('is-hovered');
+        cell.animate(
+          [
+            { transform: 'scale(1)', boxShadow: '0 0 0 rgba(0,0,0,0)' },
+            { transform: 'scale(1.035)', boxShadow: '0 14px 30px rgba(0,0,0,0.42)' }
+          ],
+          { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+        );
+      });
+
+      cell.addEventListener('mousemove', (e) => {
+        if (!spotlight) return;
+        const rect = cell.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const color = cell.classList.contains('key-day')
+          ? 'rgba(245, 197, 66, 0.14)'
+          : 'rgba(125, 211, 252, 0.13)';
+        spotlight.style.background = `radial-gradient(220px circle at ${x}px ${y}px, ${color}, transparent 72%)`;
+      });
+
+      cell.addEventListener('mouseleave', () => {
+        cell.classList.remove('is-hovered');
+        cell.animate(
+          [
+            { transform: 'scale(1.035)', boxShadow: '0 14px 30px rgba(0,0,0,0.42)' },
+            { transform: 'scale(1)', boxShadow: '0 0 0 rgba(0,0,0,0)' }
+          ],
+          { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+        );
+      });
+    }
+
+    function renderCalendar(slideDirection = 0, animateStagger = false) {
+      const m = MONTHS[state.monthIdx];
+      dom.monthLabel.textContent = m.label;
+      dom.prevMonthBtn.disabled = state.monthIdx === 0;
+      dom.nextMonthBtn.disabled = state.monthIdx === MONTHS.length - 1;
+
+      // Primer día del mes convertido a Lunes=0 .. Domingo=6
+      const firstDow = new Date(m.year, m.month, 1).getDay();
+      const leadingEmpty = (firstDow + 6) % 7;
+
+      dom.calendarGrid.innerHTML = '';
+
+      // Celdas vacías iniciales
+      for (let i = 0; i < leadingEmpty; i++) {
+        const emptyCell = document.createElement('div');
+        emptyCell.className = 'day-cell empty';
+        dom.calendarGrid.appendChild(emptyCell);
+      }
+
+      const createdCells = [];
+
+      for (let day = 1; day <= m.days; day++) {
+        const dayIndex = m.startDayOffset + (day - 1);
+        const dateObj = new Date(m.year, m.month, day);
+        const dow = dateObj.getDay();
+        const iso = formatIso(m.year, m.month, day);
+        const keyLabel = KEY_DATES[iso] || null;
+
+        const cell = document.createElement('div');
+        cell.className = 'day-cell';
+        if (keyLabel) cell.classList.add('key-day');
+        if (state.selectedServiceId) cell.classList.add('interactive');
+
+        let badgesHtml = '';
+        if (state.selectedServiceId) {
+          const data = getDayData(state.selectedServiceId, m.year, m.month, day, dayIndex);
+          const visibleShifts = data.shifts.filter(s => s.showInCell);
+          badgesHtml = visibleShifts.map(s => `
+            <div class="shift-badge ${BADGE_CLASSES[s.type] || 'badge-regular'}">
+              <div class="shift-badge-top">
+                <span class="shift-name">${s.shortName}</span>
+              </div>
+              <div class="shift-meta">${s.tag}</div>
+            </div>
+          `).join('');
+        }
+
+        cell.innerHTML = `
+          <div class="cell-spotlight"></div>
+          <div class="cell-header">
+            <span class="day-number" data-weekday="${WEEKDAY_NAMES_SHORT[dow]}">${day}</span>
+            ${keyLabel ? `<span class="key-tag">${keyLabel}</span>` : ''}
+          </div>
+          <div class="cell-shifts">${badgesHtml}</div>
+        `;
+
+        attachCellHoverAnimation(cell);
+
+        if (state.selectedServiceId) {
+          cell.addEventListener('click', () => openDayModal(dayIndex));
+        }
+
+        dom.calendarGrid.appendChild(cell);
+        createdCells.push(cell);
+      }
+
+      // Animación deslizante + cascada escalonada con Web Animations API
+      if (slideDirection !== 0) {
+        dom.calendarGrid.animate(
+          [
+            { opacity: 0.4, transform: `translateX(${slideDirection * 24}px)` },
+            { opacity: 1, transform: 'translateX(0)' }
+          ],
+          { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      }
+
+      if (animateStagger) {
+        createdCells.forEach((cell, idx) => {
+          cell.animate(
+            [
+              { opacity: 0, transform: 'translateY(10px) scale(0.97)' },
+              { opacity: 1, transform: 'translateY(0) scale(1)' }
+            ],
+            {
+              duration: 320,
+              delay: Math.min(idx * 14, 340),
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              fill: 'backwards'
+            }
+          );
+        });
+      }
+    }
+
+    /* ==========================================================================
+       7. MODAL DE DETALLE DEL DÍA (SPRING + NAVEGACIÓN POR TECLADO)
+       ========================================================================== */
+    function resolveDateFromIndex(dayIndex) {
+      if (dayIndex < 31) {
+        return { year: 2026, month: 11, day: dayIndex + 1, monthLabel: 'Diciembre 2026' };
+      }
+      return { year: 2027, month: 0, day: dayIndex - 30, monthLabel: 'Enero 2027' };
+    }
+
+    function openDayModal(dayIndex, isNavigating = false) {
+      if (!state.selectedServiceId) return;
+      state.modalDayIndex = dayIndex;
+
+      const { year, month, day, monthLabel } = resolveDateFromIndex(dayIndex);
+      const data = getDayData(state.selectedServiceId, year, month, day, dayIndex);
+      const srv = SERVICES.find(s => s.id === state.selectedServiceId);
+
+      dom.modalServiceName.textContent = srv ? srv.name : '';
+      dom.modalDateTitle.innerHTML = `
+        <span>${WEEKDAY_NAMES_FULL[data.dow]} ${day} de ${monthLabel}</span>
+        ${data.keyLabel ? `<span class="key-tag">${data.keyLabel}</span>` : ''}
+      `;
+
+      dom.modalCard.classList.toggle('key-modal', Boolean(data.keyLabel));
+      dom.modalPrevDay.disabled = dayIndex <= 0;
+      dom.modalNextDay.disabled = dayIndex >= 61;
+
+      const shiftsHtml = data.shifts.map(s => `
+        <div class="detail-item">
+          <div class="detail-item-header">
+            <span class="detail-person">${s.fullName}</span>
+            <span class="detail-pill ${BADGE_CLASSES[s.type] || 'badge-regular'}">${s.tag}</span>
+          </div>
+          <div class="detail-schedule">
+            <span>Horario: ${s.schedule}</span>
+          </div>
+          <div class="detail-note">${s.note}</div>
+        </div>
+      `).join('');
+
+      const obsHtml = data.observation ? `
+        <div class="modal-observations ${data.keyLabel ? 'gold-obs' : ''}">
+          <strong>${data.keyLabel ? 'Detalle de Fecha Clave' : 'Observaciones Operativas'}</strong>
+          ${data.observation}
+        </div>
+      ` : '';
+
+      dom.modalBody.innerHTML = shiftsHtml + obsHtml;
+
+      if (!isNavigating) {
+        dom.modalBackdrop.classList.add('open');
+        dom.modalBackdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+        dom.modalCard.animate(
+          [
+            { opacity: 0, transform: 'translateY(18px) scale(0.95)' },
+            { opacity: 1, transform: 'translateY(-2px) scale(1.01)', offset: 0.72 },
+            { opacity: 1, transform: 'translateY(0) scale(1)' }
+          ],
+          { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      } else {
+        dom.modalBody.animate(
+          [
+            { opacity: 0.35, transform: 'translateY(6px)' },
+            { opacity: 1, transform: 'translateY(0)' }
+          ],
+          { duration: 200, easing: 'ease-out' }
+        );
+      }
+    }
+
+    function closeDayModal() {
+      if (!dom.modalBackdrop.classList.contains('open')) return;
+      const anim = dom.modalCard.animate(
+        [
+          { opacity: 1, transform: 'scale(1)' },
+          { opacity: 0, transform: 'translateY(12px) scale(0.96)' }
+        ],
+        { duration: 180, easing: 'ease-in' }
+      );
+      dom.modalBackdrop.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease-in' });
+      anim.onfinish = () => {
+        dom.modalBackdrop.classList.remove('open');
+        state.modalDayIndex = null;
+      };
+    }
+
+    /* ==========================================================================
+       8. EVENTOS DE NAVEGACIÓN E INICIALIZACIÓN
+       ========================================================================== */
+    dom.prevMonthBtn.addEventListener('click', () => {
+      if (state.monthIdx > 0) {
+        state.monthIdx--;
+        renderCalendar(-1, Boolean(state.selectedServiceId));
+      }
+    });
+
+    dom.nextMonthBtn.addEventListener('click', () => {
+      if (state.monthIdx < MONTHS.length - 1) {
+        state.monthIdx++;
+        renderCalendar(1, Boolean(state.selectedServiceId));
+      }
+    });
+
+    dom.modalPrevDay.addEventListener('click', () => {
+      if (state.modalDayIndex !== null && state.modalDayIndex > 0) {
+        openDayModal(state.modalDayIndex - 1, true);
+      }
+    });
+
+    dom.modalNextDay.addEventListener('click', () => {
+      if (state.modalDayIndex !== null && state.modalDayIndex < 61) {
+        openDayModal(state.modalDayIndex + 1, true);
+      }
+    });
+
+    dom.modalCloseBtn.addEventListener('click', closeDayModal);
+
+    dom.modalBackdrop.addEventListener('click', (e) => {
+      if (e.target === dom.modalBackdrop) closeDayModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!dom.modalBackdrop.classList.contains('open')) return;
+      if (e.key === 'Escape') closeDayModal();
+      if (e.key === 'ArrowLeft' && state.modalDayIndex > 0) openDayModal(state.modalDayIndex - 1, true);
+      if (e.key === 'ArrowRight' && state.modalDayIndex < 61) openDayModal(state.modalDayIndex + 1, true);
+    });
+
+    // Inicialización: calendario en blanco en Diciembre 2026
+    initDropdown();
+    renderCalendar(0, false);
+  </script>
+</body>
+</html>
